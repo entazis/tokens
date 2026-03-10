@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tokens - LLM Token Counter & Cost Estimator</title>
+  <meta name="description" content="Count tokens for GPT-4, Claude, and other LLMs. Visualize context window usage and estimate API costs.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪙</text></svg>">
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    :root {
+      --bg: #0a0a0f;
+      --surface: #12121a;
+      --surface-elevated: #1a1a24;
+      --border: #2a2a3a;
+      --text: #e4e4eb;
+      --text-muted: #8888a0;
+      --accent: #7c3aed;
+      --accent-soft: #7c3aed20;
+      --success: #22c55e;
+      --warning: #eab308;
+      --danger: #ef4444;
+      --gradient-start: #7c3aed;
+      --gradient-end: #2563eb;
+    }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.6;
+    }
+
+    .container {
+      max-width: 1000px;
+      margin: 0 auto;
+      padding: 2rem;
+    }
+
+    header {
+      text-align: center;
+      margin-bottom: 3rem;
+    }
+
+    h1 {
+      font-size: 2.5rem;
+      font-weight: 700;
+      background: linear-gradient(135deg, var(--gradient-start), var(--gradient-end));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      margin-bottom: 0.5rem;
+    }
+
+    .subtitle {
+      color: var(--text-muted);
+      font-size: 1.1rem;
+    }
+
+    .main-grid {
+      display: grid;
+      grid-template-columns: 1fr 320px;
+      gap: 2rem;
+    }
+
+    @media (max-width: 800px) {
+      .main-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 1.5rem;
+    }
+
+    .card-title {
+      font-size: 0.85rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      margin-bottom: 1rem;
+    }
+
+    textarea {
+      width: 100%;
+      min-height: 300px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1rem;
+      color: var(--text);
+      font-family: 'JetBrains Mono', 'Fira Code', monospace;
+      font-size: 0.9rem;
+      resize: vertical;
+      transition: border-color 0.2s;
+    }
+
+    textarea:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+
+    textarea::placeholder {
+      color: var(--text-muted);
+    }
+
+    .model-selector {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .model-btn {
+      padding: 0.5rem 1rem;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text-muted);
+      font-size: 0.85rem;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .model-btn:hover {
+      border-color: var(--accent);
+      color: var(--text);
+    }
+
+    .model-btn.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .stats-grid {
+      display: grid;
+      gap: 1rem;
+    }
+
+    .stat-item {
+      background: var(--surface-elevated);
+      border-radius: 12px;
+      padding: 1rem;
+    }
+
+    .stat-label {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      margin-bottom: 0.25rem;
+    }
+
+    .stat-value {
+      font-size: 1.75rem;
+      font-weight: 700;
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .stat-sub {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      margin-top: 0.25rem;
+    }
+
+    .context-bar {
+      height: 8px;
+      background: var(--surface-elevated);
+      border-radius: 4px;
+      overflow: hidden;
+      margin-top: 0.75rem;
+    }
+
+    .context-fill {
+      height: 100%;
+      border-radius: 4px;
+      transition: width 0.3s ease, background 0.3s ease;
+    }
+
+    .context-fill.low { background: var(--success); }
+    .context-fill.medium { background: var(--warning); }
+    .context-fill.high { background: var(--danger); }
+
+    .cost-breakdown {
+      margin-top: 1rem;
+      padding-top: 1rem;
+      border-top: 1px solid var(--border);
+    }
+
+    .cost-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.5rem 0;
+      font-size: 0.9rem;
+    }
+
+    .cost-row span:first-child {
+      color: var(--text-muted);
+    }
+
+    .cost-row span:last-child {
+      font-family: 'JetBrains Mono', monospace;
+      font-weight: 500;
+    }
+
+    .info-section {
+      margin-top: 3rem;
+    }
+
+    .info-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 1rem;
+    }
+
+    .info-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.25rem;
+    }
+
+    .info-card h3 {
+      font-size: 1rem;
+      margin-bottom: 0.5rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .info-card p {
+      font-size: 0.9rem;
+      color: var(--text-muted);
+    }
+
+    .token-visual {
+      margin-top: 1rem;
+      padding: 1rem;
+      background: var(--surface-elevated);
+      border-radius: 8px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.85rem;
+      line-height: 1.8;
+      max-height: 200px;
+      overflow-y: auto;
+    }
+
+    .token {
+      display: inline;
+      padding: 2px 0;
+      border-radius: 2px;
+    }
+
+    .token:nth-child(4n+1) { background: #7c3aed30; }
+    .token:nth-child(4n+2) { background: #2563eb30; }
+    .token:nth-child(4n+3) { background: #22c55e30; }
+    .token:nth-child(4n+4) { background: #eab30830; }
+
+    footer {
+      text-align: center;
+      margin-top: 4rem;
+      padding-top: 2rem;
+      border-top: 1px solid var(--border);
+      color: var(--text-muted);
+      font-size: 0.9rem;
+    }
+
+    footer a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+
+    footer a:hover {
+      text-decoration: underline;
+    }
+
+    .kbd {
+      display: inline-block;
+      padding: 0.15rem 0.4rem;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      font-family: monospace;
+      font-size: 0.8rem;
+    }
+  </style>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>🪙 Tokens</h1>
+      <p class="subtitle">LLM Token Counter & Cost Estimator</p>
+    </header>
+
+    <div class="main-grid">
+      <div class="input-section">
+        <div class="card">
+          <div class="card-title">Your Text</div>
+          <textarea id="input" placeholder="Paste your prompt, code, or text here to count tokens...
+
+Try typing or pasting content to see:
+• Token count for different models
+• Context window usage
+• Estimated API costs
+• Token visualization"></textarea>
+          
+          <div class="card-title" style="margin-top: 1.5rem;">Token Visualization</div>
+          <div class="token-visual" id="tokenVisual">
+            <span style="color: var(--text-muted);">Tokens will appear here as colored segments...</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="sidebar">
+        <div class="card">
+          <div class="card-title">Model</div>
+          <div class="model-selector">
+            <button class="model-btn active" data-model="gpt4o">GPT-4o</button>
+            <button class="model-btn" data-model="gpt4">GPT-4 Turbo</button>
+            <button class="model-btn" data-model="claude">Claude 3.5</button>
+            <button class="model-btn" data-model="claude3opus">Claude 3 Opus</button>
+            <button class="model-btn" data-model="gpt35">GPT-3.5</button>
+            <button class="model-btn" data-model="gemini">Gemini 1.5</button>
+          </div>
+
+          <div class="stats-grid">
+            <div class="stat-item">
+              <div class="stat-label">Tokens</div>
+              <div class="stat-value" id="tokenCount">0</div>
+              <div class="stat-sub" id="charCount">0 characters</div>
+            </div>
+
+            <div class="stat-item">
+              <div class="stat-label">Context Usage</div>
+              <div class="stat-value" id="contextPercent">0%</div>
+              <div class="stat-sub" id="contextInfo">of 128K window</div>
+              <div class="context-bar">
+                <div class="context-fill low" id="contextBar" style="width: 0%"></div>
+              </div>
+            </div>
+
+            <div class="stat-item">
+              <div class="stat-label">Estimated Cost</div>
+              <div class="stat-value" id="costValue">$0.00</div>
+              <div class="stat-sub">Input tokens only</div>
+              
+              <div class="cost-breakdown">
+                <div class="cost-row">
+                  <span>Per 1M tokens</span>
+                  <span id="costPer1m">$2.50</span>
+                </div>
+                <div class="cost-row">
+                  <span>Output (same length)</span>
+                  <span id="outputCost">$0.00</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="info-section">
+      <div class="info-grid">
+        <div class="info-card">
+          <h3>📊 What are tokens?</h3>
+          <p>Tokens are chunks of text that LLMs process. A token can be a word, part of a word, or punctuation. On average, 1 token ≈ 4 characters in English.</p>
+        </div>
+        <div class="info-card">
+          <h3>💡 Optimization Tips</h3>
+          <p>Remove unnecessary whitespace, use concise language, and leverage system prompts efficiently to reduce token usage and costs.</p>
+        </div>
+        <div class="info-card">
+          <h3>⌨️ Keyboard Shortcut</h3>
+          <p>Press <span class="kbd">Ctrl</span> + <span class="kbd">V</span> anywhere on the page to quickly paste and analyze text.</p>
+        </div>
+      </div>
+    </div>
+
+    <footer>
+      <p>Built with 🪙 for developers who count every token</p>
+      <p style="margin-top: 0.5rem;">
+        <a href="https://entazis.dev">entazis.dev</a>
+      </p>
+    </footer>
+  </div>
+
+  <script>
+    // Model configurations
+    const models = {
+      gpt4o: {
+        name: 'GPT-4o',
+        contextWindow: 128000,
+        inputCostPer1M: 2.50,
+        outputCostPer1M: 10.00,
+        tokensPerChar: 0.25  // Approximate
+      },
+      gpt4: {
+        name: 'GPT-4 Turbo',
+        contextWindow: 128000,
+        inputCostPer1M: 10.00,
+        outputCostPer1M: 30.00,
+        tokensPerChar: 0.25
+      },
+      claude: {
+        name: 'Claude 3.5 Sonnet',
+        contextWindow: 200000,
+        inputCostPer1M: 3.00,
+        outputCostPer1M: 15.00,
+        tokensPerChar: 0.25
+      },
+      claude3opus: {
+        name: 'Claude 3 Opus',
+        contextWindow: 200000,
+        inputCostPer1M: 15.00,
+        outputCostPer1M: 75.00,
+        tokensPerChar: 0.25
+      },
+      gpt35: {
+        name: 'GPT-3.5 Turbo',
+        contextWindow: 16385,
+        inputCostPer1M: 0.50,
+        outputCostPer1M: 1.50,
+        tokensPerChar: 0.25
+      },
+      gemini: {
+        name: 'Gemini 1.5 Pro',
+        contextWindow: 1000000,
+        inputCostPer1M: 1.25,
+        outputCostPer1M: 5.00,
+        tokensPerChar: 0.25
+      }
+    };
+
+    let currentModel = 'gpt4o';
+    const input = document.getElementById('input');
+    const tokenVisual = document.getElementById('tokenVisual');
+
+    // Simple tokenizer approximation (BPE-like splitting)
+    function approximateTokenize(text) {
+      if (!text) return [];
+      
+      // Split on whitespace, punctuation, and common boundaries
+      const tokens = [];
+      let current = '';
+      
+      for (let i = 0; i < text.length; i++) {
+        const char = text[i];
+        const isWhitespace = /\s/.test(char);
+        const isPunct = /[^\w\s]/.test(char);
+        
+        if (isWhitespace) {
+          if (current) tokens.push(current);
+          tokens.push(char);
+          current = '';
+        } else if (isPunct) {
+          if (current) tokens.push(current);
+          tokens.push(char);
+          current = '';
+        } else {
+          current += char;
+          // Split long words (BPE approximation)
+          if (current.length >= 4 && i < text.length - 1) {
+            const next = text[i + 1];
+            if (/[a-z]/.test(char) && /[A-Z]/.test(next)) {
+              tokens.push(current);
+              current = '';
+            }
+          }
+        }
+      }
+      
+      if (current) tokens.push(current);
+      return tokens;
+    }
+
+    // More accurate token count estimation
+    function estimateTokenCount(text) {
+      if (!text) return 0;
+      
+      // Use character-based estimation with adjustments
+      const chars = text.length;
+      const words = text.split(/\s+/).filter(w => w).length;
+      const punctuation = (text.match(/[^\w\s]/g) || []).length;
+      const numbers = (text.match(/\d+/g) || []).length;
+      const newlines = (text.match(/\n/g) || []).length;
+      
+      // Base estimation: ~4 chars per token
+      let estimate = chars * 0.25;
+      
+      // Adjust for word boundaries (each word has ~0.5 extra token overhead)
+      estimate += words * 0.1;
+      
+      // Punctuation often becomes separate tokens
+      estimate += punctuation * 0.3;
+      
+      // Numbers can be chunky
+      estimate += numbers * 0.2;
+      
+      // Newlines
+      estimate += newlines * 0.5;
+      
+      return Math.max(1, Math.round(estimate));
+    }
+
+    function formatCurrency(amount) {
+      if (amount < 0.01) {
+        return '$' + amount.toFixed(4);
+      }
+      return '$' + amount.toFixed(2);
+    }
+
+    function formatNumber(num) {
+      if (num >= 1000000) {
+        return (num / 1000000).toFixed(1) + 'M';
+      }
+      if (num >= 1000) {
+        return (num / 1000).toFixed(1) + 'K';
+      }
+      return num.toLocaleString();
+    }
+
+    function updateStats() {
+      const text = input.value;
+      const model = models[currentModel];
+      
+      // Count tokens
+      const tokenCount = estimateTokenCount(text);
+      const charCount = text.length;
+      
+      // Context usage
+      const contextPercent = (tokenCount / model.contextWindow) * 100;
+      
+      // Cost calculation
+      const inputCost = (tokenCount / 1000000) * model.inputCostPer1M;
+      const outputCost = (tokenCount / 1000000) * model.outputCostPer1M;
+      
+      // Update UI
+      document.getElementById('tokenCount').textContent = formatNumber(tokenCount);
+      document.getElementById('charCount').textContent = `${charCount.toLocaleString()} characters`;
+      
+      document.getElementById('contextPercent').textContent = 
+        contextPercent < 0.1 ? '<0.1%' : contextPercent.toFixed(1) + '%';
+      document.getElementById('contextInfo').textContent = 
+        `of ${formatNumber(model.contextWindow)} window`;
+      
+      const contextBar = document.getElementById('contextBar');
+      contextBar.style.width = Math.min(contextPercent, 100) + '%';
+      contextBar.className = 'context-fill ' + 
+        (contextPercent < 50 ? 'low' : contextPercent < 80 ? 'medium' : 'high');
+      
+      document.getElementById('costValue').textContent = formatCurrency(inputCost);
+      document.getElementById('costPer1m').textContent = formatCurrency(model.inputCostPer1M);
+      document.getElementById('outputCost').textContent = formatCurrency(outputCost);
+      
+      // Token visualization
+      if (text) {
+        const tokens = approximateTokenize(text);
+        tokenVisual.innerHTML = tokens.map(t => 
+          `<span class="token">${t.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</span>`
+        ).join('');
+      } else {
+        tokenVisual.innerHTML = '<span style="color: var(--text-muted);">Tokens will appear here as colored segments...</span>';
+      }
+    }
+
+    // Event listeners
+    input.addEventListener('input', updateStats);
+
+    document.querySelectorAll('.model-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.model-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentModel = btn.dataset.model;
+        updateStats();
+      });
+    });
+
+    // Global paste handler
+    document.addEventListener('paste', (e) => {
+      if (document.activeElement !== input) {
+        e.preventDefault();
+        const text = e.clipboardData.getData('text');
+        input.value = text;
+        input.focus();
+        updateStats();
+      }
+    });
+
+    // Initial update
+    updateStats();
+  </script>
+
+  <!-- Tracking -->
+  <script>
+  (function() {
+    const site = 'tokens';
+    const page = location.pathname || '/';
+    
+    fetch('/api/track', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        metrics: [{
+          name: 'web_page_visits',
+          type: 'counter',
+          value: 1,
+          labels: { site, page }
+        }]
+      })
+    }).catch(() => {});
+  })();
+  </script>
+</body>
+</html>
